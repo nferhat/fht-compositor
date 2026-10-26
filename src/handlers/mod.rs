@@ -1,3 +1,4 @@
+mod background_effect;
 mod buffer;
 mod compositor;
 mod data_control;
