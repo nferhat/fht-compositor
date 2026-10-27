@@ -1,4 +1,4 @@
-mod background_effect;
+pub mod background_effect;
 mod buffer;
 mod compositor;
 mod data_control;
