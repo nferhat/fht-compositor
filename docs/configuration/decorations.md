@@ -121,6 +121,10 @@ already vivid ones are left alone. `0.0` leaves it as it is. Applies with any bl
 
 Like `blur.vibrancy`, but only applied in the shadows of the blurred backdrop. `0.0` leaves it as it is. Applies with any blur kind.
 
+#### `blur.tint-color`
+
+A tint color to apply ontop on the blurred backdrop.
+
 #### `blur.kind`
 
 Post-processing applied to the blurred backdrop. By default there is none, the blur is only rounded like the window corners.
@@ -129,9 +133,6 @@ The kind is a tagged table, the name of the table selects the effect.
 ##### `blur.kind.liquid-glass`
 
 Draws a liquid glass material over the backdrop, the edges of the blurred region refract what is behind them.
-The backdrop is blurred with the same dual kawase passes as the blur, so `radius` and `passes` control the blur strength.
-The `brightness` and `tint-color` adjustments are applied as well, along with the blur's `contrast` and `saturation`.
-The `tint-color` is a color string, its alpha channel is how strongly it is mixed over the backdrop.
 
 ```toml
 [decorations.blur.kind.liquid-glass]
@@ -142,8 +143,6 @@ chromatic-aberration = 0.8
 fresnel-strength = 1.55
 specular-strength = 0.38
 glass-opacity = 0.8
-brightness = 1.0
-tint-color = "#b8d8ff00"
 ```
 
 ## Decoration mode

@@ -916,6 +916,9 @@ pub struct Blur {
     pub vibrancy: f32,
     /// Like `vibrancy`, but only in the shadows of the blurred backdrop.
     pub dark_vibrancy: f32,
+    /// Color mixed over the backdrop, its alpha is how strongly it is mixed in.
+    #[serde(deserialize_with = "deserialize_color")]
+    pub tint_color: [f32; 4],
     /// Post-processing applied to the blurred backdrop, none by default.
     #[serde(default)]
     pub kind: Option<BlurKind>,
@@ -943,11 +946,6 @@ pub struct LiquidGlass {
     pub fresnel_strength: f32,
     pub specular_strength: f32,
     pub glass_opacity: f32,
-    /// Tone adjustments, 1.0 and 0.0 leave the backdrop as it is.
-    pub brightness: f32,
-    /// Color mixed over the backdrop, its alpha is how strongly it is mixed in.
-    #[serde(deserialize_with = "deserialize_color")]
-    pub tint_color: [f32; 4],
 }
 
 impl Default for LiquidGlass {
@@ -960,8 +958,6 @@ impl Default for LiquidGlass {
             fresnel_strength: 1.55,
             specular_strength: 0.38,
             glass_opacity: 0.8,
-            brightness: 1.0,
-            tint_color: [0.722, 0.847, 1.0, 0.0],
         }
     }
 }
@@ -977,6 +973,7 @@ impl Default for Blur {
             saturation: 1.0,
             vibrancy: 0.0,
             dark_vibrancy: 0.0,
+            tint_color: [0.0; 4],
             kind: None,
         }
     }
@@ -992,6 +989,7 @@ impl Blur {
         saturation: 1.0,
         vibrancy: 0.0,
         dark_vibrancy: 0.0,
+        tint_color: [0.0; 4],
         kind: None,
     };
 
