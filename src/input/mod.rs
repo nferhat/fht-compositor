@@ -512,8 +512,7 @@ impl State {
         &mut self,
         event: B::PointerMotionAbsoluteEvent,
     ) {
-        // Absolute devices span the whole layout. OpenTabletDriver relies on this, since it maps
-        // to outputs itself.
+        // absolute pointer events match on the whole "virtual output space"
         let Some(layout_geo) = self
             .fht
             .space
