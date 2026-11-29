@@ -22,15 +22,15 @@
 
     packages.x86_64-linux = import ./nix/packages.nix {inherit pkgs rev;};
 
-    overlays.x86-64-linux.default = import ./nix/overlay.nix {inherit rev;};
+    overlays.default = import ./nix/overlay.nix {inherit rev;};
 
     nixosModules = {
-      fht-compositor = import ./nix/nixos-module.nix;
+      fht-compositor = import ./nix/nixos-module.nix self;
       default = self.nixosModules.fht-compositor;
     };
 
     homeModules = {
-      fht-compositor = import ./nix/hm-module.nix;
+      fht-compositor = import ./nix/hm-module.nix self;
       default = self.homeModules.fht-compositor;
     };
 

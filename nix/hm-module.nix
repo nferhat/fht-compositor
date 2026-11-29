@@ -1,4 +1,4 @@
-{
+self: {
   config,
   lib,
   pkgs,
@@ -29,7 +29,7 @@ in {
     package = lib.mkOption {
       type = lib.types.package;
       description = "The fht-compositor package to use.";
-      default = pkgs.callPackage ../default.nix {};
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.fht-compositor;
     };
 
     settings = lib.mkOption {

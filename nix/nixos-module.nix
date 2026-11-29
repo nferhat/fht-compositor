@@ -1,4 +1,4 @@
-{
+self: {
   config,
   lib,
   options,
@@ -35,13 +35,13 @@ in {
     package = lib.mkOption {
       type = lib.types.package;
       description = "The fht-compositor package to use.";
-      default = pkgs.callPackage ../default.nix {};
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.fht-compositor;
     };
     # Package used to select what to screencast, installed with the xdg-screencast-portal.
     sharePickerPackage = lib.mkOption {
       type = lib.types.package;
       description = "The fht-share-picker package to use with the screencast portal.";
-      default = pkgs.callPackage ../fht-share-picker/default.nix {};
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.fht-share-picker;
       internal = true;
     };
   };
