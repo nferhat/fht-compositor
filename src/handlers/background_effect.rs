@@ -21,8 +21,6 @@ struct BlurRegionCache(Mutex<Inner>);
 
 #[derive(Default)]
 struct Inner {
-    /// Whether the region was requested, and has to be read on the next commit.
-    pending: bool,
     rects: Arc<Vec<Rectangle<i32, Logical>>>,
     /// Bumped whenever the region changes, so the blur elements get redrawn.
     commit: CommitCounter,
@@ -39,9 +37,6 @@ pub fn add_blur_region_hook(wl_surface: &WlSurface) {
                 return;
             };
             let mut inner = cache.0.lock().unwrap();
-            if !std::mem::take(&mut inner.pending) {
-                return;
-            }
 
             let mut cached = states
                 .cached_state
@@ -51,30 +46,23 @@ pub fn add_blur_region_hook(wl_surface: &WlSurface) {
                 region_to_non_overlapping_rects(region, &mut rects);
             }
 
-            inner.rects = Arc::new(rects);
-            inner.commit.increment();
+            if *inner.rects != rects {
+                inner.rects = Arc::new(rects);
+                inner.commit.increment();
+            }
         });
-    });
-}
-
-fn mark_pending(wl_surface: &WlSurface) {
-    with_states(wl_surface, |states| {
-        let cache = states
-            .data_map
-            .get_or_insert_threadsafe(BlurRegionCache::default);
-        cache.0.lock().unwrap().pending = true;
     });
 }
 
 /// Access the cached blur region state.
 fn with_cached_blur_region_state<F, T>(wl_surface: &WlSurface, f: F) -> T
 where
-    F: FnOnce(&Inner) -> T,
+    F: FnOnce(&mut Inner) -> T,
 {
     with_states(wl_surface, |states| {
         let cached = states.data_map.get_or_insert(BlurRegionCache::default);
-        let inner = cached.0.lock().unwrap();
-        f(&*inner)
+        let mut inner = cached.0.lock().unwrap();
+        f(&mut *inner)
     })
 }
 
@@ -115,12 +103,13 @@ pub fn surface_background_effect_region(
 }
 
 impl ExtBackgroundEffectHandler for State {
-    fn set_blur_region(&mut self, wl_surface: WlSurface, _region: RegionAttributes) {
-        mark_pending(&wl_surface);
-    }
-
-    fn unset_blur_region(&mut self, wl_surface: WlSurface) {
-        mark_pending(&wl_surface);
+    fn set_blur_region(&mut self, wl_surface: WlSurface, region: RegionAttributes) {
+        with_cached_blur_region_state(&wl_surface, |inner| {
+            let mut rects = Vec::new();
+            region_to_non_overlapping_rects(&region, &mut rects);
+            inner.rects = Arc::new(rects);
+            inner.commit.increment();
+        })
     }
 }
 
