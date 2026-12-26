@@ -361,7 +361,6 @@ fn refresh_workspace_group(manager_state: &mut ExtWorkspaceManagerState, output:
         let manager: &ExtWorkspaceManagerV1 = group.data().unwrap();
         for (_, ws) in manager_state.workspaces.iter() {
             if ws.output == *output {
-                eprintln!("Adding workspace: {:?}", ws.id);
                 for workspace in &ws.instances {
                     if workspace.data() == Some(manager) {
                         group.workspace_enter(workspace);
