@@ -42,6 +42,9 @@ impl Fht {
             return;
         };
 
+        // makes sense todo this here since toplevel captures use foreign handles
+        // to identity toplevels
+        self.stop_toplevel_captures(&handle);
         self.foreign_toplevel_list_state.remove_toplevel(&handle);
     }
 

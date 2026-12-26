@@ -7,6 +7,7 @@
 //! This module also has some helpers to create render elements.
 
 pub mod blur;
+pub mod capture;
 mod data;
 mod debug;
 pub mod extra_damage;
@@ -23,8 +24,7 @@ use anyhow::Context;
 use blur::EffectsFramebuffers;
 use glam::{Mat3, Vec2};
 use smithay::backend::allocator::dmabuf::Dmabuf;
-use smithay::backend::allocator::{Buffer as _, Fourcc};
-use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::utils::RelocateRenderElement;
 use smithay::backend::renderer::element::{Kind, RenderElement};
 use smithay::backend::renderer::gles::{
@@ -35,28 +35,21 @@ use smithay::backend::renderer::sync::SyncPoint;
 use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
 use smithay::backend::renderer::{
     Bind, Blit, Color32F, ExportMem, Frame, ImportAll, ImportMem, Offscreen, Renderer,
-    RendererSuper, Texture, TextureFilter, TextureMapping,
+    RendererSuper, Texture, TextureMapping,
 };
 use smithay::desktop::layer_map_for_output;
 use smithay::input::pointer::CursorImageStatus;
-use smithay::output::{Output, OutputModeSource};
-use smithay::reexports::calloop::generic::Generic;
-use smithay::reexports::calloop::{Interest, Mode, PostAction};
-use smithay::reexports::wayland_server::protocol::wl_shm;
+use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{
-    Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform,
-};
+use smithay::utils::{Buffer, IsAlive, Logical, Physical, Rectangle, Scale, Size, Transform};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::wlr_layer::Layer;
-use smithay::wayland::shm::with_buffer_contents_mut;
 
 pub use self::debug::draw_damage;
 use crate::config::ui::ConfigUiRenderElement;
 use crate::cursor::CursorRenderElement;
 use crate::handlers::session_lock::SessionLockRenderElement;
 use crate::layer::LayerShellRenderElement;
-use crate::protocols::screencopy::{ScreencopyBuffer, ScreencopyFrame};
 use crate::renderer::surface::push_elements_from_surface_tree;
 use crate::space::{MonitorRenderElement, TileRenderElement};
 use crate::state::{Fht, State};
@@ -87,6 +80,13 @@ pub struct OutputElementsResult<R: FhtRenderer> {
     /// `self.elements`, to exclude the cursor elements from them, you can slice the vector at
     /// `[cursor_elements_len..]`
     pub cursor_elements_len: usize,
+}
+
+impl<R: FhtRenderer> OutputElementsResult<R> {
+    pub fn with_cursor(&self, with: bool) -> &[FhtRenderElement<R>] {
+        let start = if with { 0 } else { self.cursor_elements_len };
+        &self.elements[start..]
+    }
 }
 
 impl<R: FhtRenderer> Default for OutputElementsResult<R> {
@@ -406,8 +406,8 @@ impl Fht {
                 );
             }
 
-            let bbox = window.bbox_with_popups().to_physical_precise_up(scale);
-            match cast.ensure_size(bbox.size) {
+            let size = window.capture_size(scale);
+            match cast.ensure_size(size) {
                 Ok(true) => (),
                 Ok(false) => {
                     trace!(id = ?cast.id(), "Cast is resizing, skipping");
@@ -419,12 +419,8 @@ impl Fht {
                 }
             }
 
-            let mut elements = vec![];
-            let loc = window.render_offset().to_physical_precise_round(scale) - bbox.loc;
-            window.render_popup_elements(renderer, loc, scale, 1.0, &mut |e| elements.push(e));
-            window.render_toplevel_elements(renderer, loc, scale, 1.0, &mut |e| elements.push(e));
-
-            if let Err(err) = cast.render(renderer, &elements, bbox.size, scale) {
+            let elements = window.capture_elements(renderer, scale);
+            if let Err(err) = cast.render(renderer, &elements, size, scale) {
                 error!(id = ?cast.id(), ?err, "Failed to render cast");
             }
         }
@@ -534,102 +530,82 @@ impl Fht {
         }
     }
 
-    pub fn render_screencopy_without_damage<R: FhtRenderer>(
+    /// Fulfill the pending wlr-screencopy frames of `output` that match `with_damage`.
+    pub fn render_screencopies<R: FhtRenderer>(
         &mut self,
         output: &Output,
         renderer: &mut R,
         output_elements_result: &OutputElementsResult<R>,
+        with_damage: bool,
     ) where
         FhtRenderElement<R>: RenderElement<R>,
     {
         crate::profile_function!();
         let output_state = self.output_state.get_mut(output).unwrap();
-        let (with_damage, without_damage) = output_state
+        let (frames, rest): (Vec<_>, _) = output_state
             .pending_screencopies
             .drain(..)
-            .partition(|scrpy| scrpy.with_damage());
-        output_state.pending_screencopies = with_damage;
+            .partition(|frame| frame.with_damage() == with_damage);
+        output_state.pending_screencopies = rest;
+        if frames.is_empty() {
+            return;
+        }
 
-        for screencopy in without_damage {
-            match render_screencopy_internal(
-                &screencopy,
+        let transform = output.current_transform();
+        // See note in Fht::output_elements about fractional scale
+        let scale = Scale::from(output.current_scale().integer_scale() as f64);
+        let size = output.current_mode().unwrap().size;
+
+        // The tracker is shared by all the frames of the output, so only advance it once, and only
+        // for frames that asked for damage. Otherwise they steal damage from each other.
+        let mut damage = vec![];
+        if with_damage {
+            let any_cursor = frames.iter().any(|frame| frame.overlay_cursor());
+            let dt = capture::damage_tracker(
                 &mut output_state.screencopy_damage_tracker,
-                renderer,
-                output_elements_result,
-            ) {
-                Ok((sync_point, _)) => {
-                    let submit_time = get_monotonic_time();
-                    let Some(sync_point) = sync_point.and_then(|sp| sp.export()) else {
-                        screencopy.submit(false, submit_time);
-                        return;
-                    };
-
-                    let generic = Generic::new(sync_point, Interest::READ, Mode::OneShot);
-                    let mut screencopy = Some(screencopy);
-                    if let Err(err) = self.loop_handle.insert_source(generic, move |_, _, _| {
-                        screencopy.take().unwrap().submit(false, submit_time);
-                        Ok(PostAction::Remove)
-                    }) {
-                        error!("Failed to set screencopy sync point source: {err:?}");
-                    }
+                size,
+                scale,
+                transform,
+            );
+            match dt.damage_output(1, output_elements_result.with_cursor(any_cursor)) {
+                Ok((Some(new_damage), _)) => damage.clone_from(new_damage),
+                Ok((None, _)) => {
+                    // nothing new, wait for actual damage
+                    output_state.pending_screencopies.extend(frames);
+                    return;
                 }
                 Err(err) => {
-                    error!("Failed to render for screencopy: {err:?}");
-                    screencopy.failed();
+                    // dropping the frames marks them as failed
+                    error!(?err, "Failed to compute screencopy damage");
+                    return;
                 }
             }
         }
-    }
 
-    pub fn render_screencopy_with_damage<R: FhtRenderer>(
-        &mut self,
-        output: &Output,
-        renderer: &mut R,
-        output_elements_result: &OutputElementsResult<R>,
-    ) where
-        FhtRenderElement<R>: RenderElement<R>,
-    {
-        crate::profile_function!();
-        let output_state = self.output_state.get_mut(output).unwrap();
-        let (with_damage, without_damage) = output_state
-            .pending_screencopies
-            .drain(..)
-            .partition(|scrpy| scrpy.with_damage());
-        output_state.pending_screencopies = without_damage;
+        for mut frame in frames {
+            let elements = output_elements_result.with_cursor(frame.overlay_cursor());
+            // NOTE: Should we submit damage relative to output or relative to screencopy
+            // region? No clients seem to use the submitted (wf-recorder and friends set a noop)
+            frame.damage(&damage);
 
-        for mut screencopy in with_damage {
-            match render_screencopy_internal(
-                &screencopy,
-                &mut output_state.screencopy_damage_tracker,
+            match capture::render_into_buffer(
                 renderer,
-                output_elements_result,
+                frame.buffer(),
+                size,
+                scale,
+                transform,
+                frame.physical_region(),
+                elements.iter().rev(),
             ) {
-                Ok((sync_point, damage)) => {
-                    if let Some(damage) = damage {
-                        // NOTE: Should we submit damage relative to output or relative to
-                        // screencopy region? No clients seem to use the
-                        // submitted (wf-recorder and friends set a noop)
-                        screencopy.damage(damage);
-                    }
-
+                Ok(sync) => {
                     let submit_time = get_monotonic_time();
-                    let Some(sync_point) = sync_point.and_then(|sp| sp.export()) else {
-                        screencopy.submit(false, submit_time);
-                        return;
-                    };
-
-                    let generic = Generic::new(sync_point, Interest::READ, Mode::OneShot);
-                    let mut screencopy = Some(screencopy);
-                    if let Err(err) = self.loop_handle.insert_source(generic, move |_, _, _| {
-                        screencopy.take().unwrap().submit(false, submit_time);
-                        Ok(PostAction::Remove)
-                    }) {
-                        error!("Failed to set screencopy sync point source: {err:?}");
-                    }
+                    capture::on_sync_point_signalled(&self.loop_handle, sync, move || {
+                        frame.submit(false, submit_time)
+                    });
                 }
                 Err(err) => {
-                    error!("Failed to render for screencopy: {err:?}");
-                    screencopy.failed();
+                    error!(?err, "Failed to render for screencopy");
+                    frame.failed();
                 }
             }
         }
@@ -657,17 +633,12 @@ impl State {
             .current_scale()
             .integer_scale();
         let scale = Scale::from(scale as f64);
-        let bbox = window.bbox_with_popups().to_physical_precise_up(scale);
-        let loc = window.render_offset().to_physical_precise_round(scale) - bbox.loc;
-        let size = bbox.size;
+        let size = window.capture_size(scale);
 
         let pixels = self
             .backend
             .with_renderer(|renderer| -> anyhow::Result<Vec<u8>> {
-                let mut elements = vec![];
-                window.render_popup_elements(renderer, loc, scale, 1.0, &mut |e| elements.push(e));
-                window
-                    .render_toplevel_elements(renderer, loc, scale, 1.0, &mut |e| elements.push(e));
+                let elements = window.capture_elements(renderer, scale);
                 // Original code from `render_to_vec` in niri-wm/niri (GPL-3.0)
                 // thank you very much!
                 let (mut tex, _) = crate::renderer::render_to_texture(
@@ -799,151 +770,6 @@ pub fn render_elements<R: FhtRenderer>(
     }
 
     frame.finish().context("error finishing frame")
-}
-
-#[allow(clippy::type_complexity)]
-fn render_screencopy_internal<'a, R: FhtRenderer>(
-    screencopy: &ScreencopyFrame,
-    damage_tracker: &'a mut Option<OutputDamageTracker>,
-    renderer: &mut R,
-    output_elements_result: &OutputElementsResult<R>,
-) -> anyhow::Result<(Option<SyncPoint>, Option<&'a Vec<Rectangle<i32, Physical>>>)>
-where
-    FhtRenderElement<R>: RenderElement<R>,
-{
-    let output = screencopy.output();
-    let transform = output.current_transform();
-    // See note in Fht::output_elements about fractional scale
-    let scale = Scale::from(output.current_scale().integer_scale() as f64);
-    let output_region = Rectangle::new(Point::default(), output.current_mode().unwrap().size);
-    let region = screencopy.physical_region();
-
-    let _ = damage_tracker.take_if(|dt| {
-        let OutputModeSource::Static {
-            size: last_size,
-            scale: last_scale,
-            transform: last_transform,
-        } = dt.mode()
-        else {
-            unreachable!()
-        };
-
-        *last_size != output_region.size || *last_scale != scale || *last_transform != transform
-    });
-    let damage_tracker = damage_tracker
-        .get_or_insert_with(|| OutputDamageTracker::new(output_region.size, scale, transform));
-
-    let elements = match screencopy.overlay_cursor() {
-        true => &output_elements_result.elements,
-        false => &output_elements_result.elements[output_elements_result.cursor_elements_len..],
-    };
-
-    let (damage, _) = damage_tracker.damage_output(1, elements)?;
-    if screencopy.with_damage() && damage.is_none() {
-        return Ok((None, None));
-    }
-    let elements = elements.iter().rev();
-
-    match screencopy.buffer() {
-        ScreencopyBuffer::Shm(buffer) => {
-            // We cannot render into shm buffer directly.
-            // Instead we render inside a texture and export memory from framebuffer.
-            let (mut tex, _) = render_to_texture(
-                renderer,
-                output_region.size,
-                scale,
-                transform,
-                Fourcc::Xrgb8888,
-                elements,
-            )?;
-
-            let fb = renderer.bind(&mut tex)?;
-            let mapping = renderer.copy_framebuffer(
-                &fb,
-                region.to_logical(1).to_buffer(
-                    1,
-                    Transform::Normal,
-                    &region.size.to_f64().to_logical(scale).to_i32_round(),
-                ),
-                Fourcc::Xrgb8888,
-            )?;
-            let pixels = renderer.map_texture(&mapping)?;
-
-            with_buffer_contents_mut(buffer, |shm_ptr, shm_len, buffer_data| unsafe {
-                anyhow::ensure!(
-                    // The buffer prefers pixels in little endian ...
-                    buffer_data.format == wl_shm::Format::Xrgb8888
-                        && buffer_data.width == region.size.w
-                        && buffer_data.height == region.size.h
-                        && buffer_data.stride == region.size.w * 4
-                        && shm_len == (buffer_data.stride * buffer_data.height) as usize,
-                    "invalid buffer format or size"
-                );
-
-                {
-                    crate::profile_scope!("copy_nonoverlapping_to_shm");
-                    std::ptr::copy_nonoverlapping(pixels.as_ptr(), shm_ptr.cast(), shm_len);
-                }
-                Ok(())
-            })??;
-
-            // NOTE: for shm since its a memory copy we dont have to wait.
-            Ok((None, damage))
-        }
-        ScreencopyBuffer::Dma(dmabuf) => {
-            anyhow::ensure!(
-                dmabuf.width() == region.size.w as u32
-                    && dmabuf.height() == region.size.h as u32
-                    && dmabuf.format().code == Fourcc::Xbgr8888,
-                "Invalid dmabuf!"
-            );
-
-            if region == output_region {
-                // Little optimization:
-                // When our screencopy region is the same as the output region, we can render inside
-                // the dmabuf directly.
-                let mut dmabuf = dmabuf.clone();
-                let mut fb = renderer.bind(&mut dmabuf)?;
-                let sync_point = render_elements(
-                    renderer,
-                    &mut fb,
-                    output_region.size,
-                    scale,
-                    transform,
-                    elements,
-                )?;
-                drop(fb);
-
-                Ok((Some(sync_point), damage))
-            } else {
-                // Otherwise we can blit inside the dmabuf
-                let (mut tex, _) = render_to_texture(
-                    renderer,
-                    output_region.size,
-                    scale,
-                    transform,
-                    Fourcc::Xbgr8888,
-                    elements,
-                )?;
-
-                let mut dmabuf = dmabuf.clone();
-                let tex_fb = renderer.bind(&mut tex)?;
-                let mut dmabuf_fb = renderer.bind(&mut dmabuf)?;
-
-                renderer
-                    .blit(
-                        &tex_fb,
-                        &mut dmabuf_fb,
-                        region,
-                        Rectangle::new(Point::default(), region.size),
-                        TextureFilter::Linear,
-                    )?
-                    .wait()?;
-
-                Ok((None, damage))
-            }
-        }
-    }
 }
 
 pub fn mat3_uniform(name: &str, mat: Mat3) -> Uniform {

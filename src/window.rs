@@ -264,6 +264,25 @@ impl Window {
         bounding_box
     }
 
+    /// Size of the buffer needed to capture this window.
+    pub fn capture_size(&self, scale: Scale<f64>) -> Size<i32, Physical> {
+        self.bbox_with_popups().to_physical_precise_up(scale).size
+    }
+
+    /// Render this window with its popups to fit a [`Self::capture_size`] buffer.
+    pub fn capture_elements<R: FhtRenderer>(
+        &self,
+        renderer: &mut R,
+        scale: Scale<f64>,
+    ) -> Vec<WaylandSurfaceRenderElement<R>> {
+        let bbox = self.bbox_with_popups().to_physical_precise_up(scale);
+        let loc = self.render_offset().to_physical_precise_round(scale) - bbox.loc;
+        let mut elements = vec![];
+        self.render_popup_elements(renderer, loc, scale, 1.0, &mut |e| elements.push(e));
+        self.render_toplevel_elements(renderer, loc, scale, 1.0, &mut |e| elements.push(e));
+        elements
+    }
+
     pub fn size(&self) -> Size<i32, Logical> {
         let bbox = self.bbox();
         let surface = self.wl_surface();

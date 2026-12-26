@@ -53,8 +53,10 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        if let Some(_) = self.fht.unmapped_windows.remove(surface.wl_surface()) {
+        if let Some(unmapped) = self.fht.unmapped_windows.remove(surface.wl_surface()) {
             // Well, it was never mapped, so nothing changes I guess.
+            // It could have been mapped before, in which case it still has its toplevel handle.
+            self.fht.close_foreign_handle(unmapped.window());
             return;
         }
 
@@ -63,6 +65,12 @@ impl XdgShellHandler for State {
             .space
             .find_window_and_workspace_mut(surface.wl_surface())
         else {
+            // No workspace holds the window while it's being interactively swapped.
+            if let Some(window) = self.fht.space.find_window(surface.wl_surface()) {
+                self.fht.close_foreign_handle(&window);
+                return;
+            }
+
             warn!("Destroyed toplevel missing from mapped windows and unmapped windows");
             return;
         };

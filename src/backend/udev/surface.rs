@@ -208,8 +208,7 @@ impl Surface {
         &'slf mut self,
         renderer: &mut super::UdevRenderer<'render>,
         output_elements: &OutputElementsResult<super::UdevRenderer<'render>>,
-        // NOTE: This is only used when handling screencasting
-        #[allow(unused)] target_presentation_time: Duration,
+        target_presentation_time: Duration,
         frame_flags: FrameFlags,
         fht: &mut Fht,
     ) -> Result<bool, SwapBuffersError> {
@@ -245,13 +244,7 @@ impl Surface {
             fht.send_dmabuf_feedbacks(&self.output, dmabuf_feedback, &res.states);
         }
 
-        // Without damage = we just care that rendering happened.
-        //
-        // How we proceed with wlr-screencopy is when a client requests a without damage
-        // frame, we queue rendering of the output to satisfy the request on
-        // the next dispatch cycle
-        fht.render_screencopy_without_damage(&self.output, renderer, output_elements);
-
+        let mut queued = false;
         if !res.is_empty {
             // We have damage to submit, take presentation feedback try to queue the next
             // frame, this is the only code path where we should send frames to clients that
@@ -295,9 +288,8 @@ impl Surface {
                         );
                     }
                     // And also screencopy.
-                    fht.render_screencopy_with_damage(&self.output, renderer, &output_elements);
-
-                    return Ok(true);
+                    fht.render_screencopies(&self.output, renderer, &output_elements, true);
+                    queued = true;
                 }
                 Err(err) => {
                     warn!("error queueing frame: {err}");
@@ -305,7 +297,23 @@ impl Surface {
             }
         }
 
-        Ok(false)
+        // Without damage = we just care that rendering happened.
+        //
+        // How we proceed with wlr-screencopy is when a client requests a without damage
+        // frame, we queue rendering of the output to satisfy the request on
+        // the next dispatch cycle
+        //
+        // This should be done after queue_frame, since shm captures block on readback and could
+        // make us miss the vblank which causes inconsistent submitting
+        fht.render_screencopies(&self.output, renderer, output_elements, false);
+        fht.render_image_copy_captures(
+            &self.output,
+            renderer,
+            output_elements,
+            target_presentation_time,
+        );
+
+        Ok(queued)
     }
 
     /// Submits the last rendered frame.

@@ -188,7 +188,13 @@ impl WinitData {
         let age = self.backend.buffer_age().unwrap_or(1);
         let (res, output_elements) = self.backend.bind().and_then(|(renderer, mut fb)| {
             let output_elements_result = fht.output_elements(renderer, &self.output);
-            fht.render_screencopy_without_damage(&self.output, renderer, &output_elements_result);
+            fht.render_screencopies(&self.output, renderer, &output_elements_result, false);
+            fht.render_image_copy_captures(
+                &self.output,
+                renderer,
+                &output_elements_result,
+                target_presentation_time,
+            );
 
             let dt_res = self
                 .damage_tracker
@@ -211,8 +217,6 @@ impl WinitData {
 
         let has_damage = res.damage.is_some();
         if let Some(damage) = res.damage {
-            // FIXME: Screencopy rendering
-            // fht.render_screencopy_with_damage(&self.output, renderer, output_elements_result);
             self.backend.submit(Some(damage)).unwrap();
         }
 
@@ -232,7 +236,7 @@ impl WinitData {
             );
 
             let renderer = self.backend.renderer();
-            fht.render_screencopy_with_damage(&self.output, renderer, &output_elements);
+            fht.render_screencopies(&self.output, renderer, &output_elements, true);
 
             #[cfg(feature = "xdg-screencast-portal")]
             {

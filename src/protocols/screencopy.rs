@@ -4,7 +4,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use smithay::backend::allocator::{dmabuf::Dmabuf, Buffer};
+use smithay::backend::allocator::Buffer;
 use smithay::backend::renderer::{buffer_type, BufferType};
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::{
@@ -14,12 +14,14 @@ use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_scre
     self, ZwlrScreencopyManagerV1,
 };
 use smithay::reexports::wayland_server;
-use smithay::reexports::wayland_server::protocol::{wl_buffer::WlBuffer, wl_shm};
+use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, Resource};
 use smithay::utils::{Physical, Point, Rectangle};
 use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::shm;
 use tracing::trace;
+
+use crate::renderer::capture::CaptureBuffer;
 
 const VERSION: u32 = 3;
 
@@ -258,17 +260,6 @@ pub enum ScreencopyFrameState {
     },
 }
 
-/// A buffer attached to a [`ScreencopyFrame`].
-///
-/// It is provided by the client for the compositor to render into.
-#[derive(Clone, Debug)]
-pub enum ScreencopyBuffer {
-    /// The client requested a [`wl_shm`]-based buffer.
-    Shm(WlBuffer),
-    /// The client requested a [`dmabuf`]-based buffer.
-    Dma(Dmabuf),
-}
-
 impl<D> Dispatch<ZwlrScreencopyFrameV1, ScreencopyFrameState, D> for ScreencopyManagerState
 where
     D: Dispatch<ZwlrScreencopyFrameV1, ScreencopyFrameState> + ScreencopyHandler + 'static,
@@ -322,7 +313,7 @@ where
                     return;
                 }
 
-                ScreencopyBuffer::Shm(buffer)
+                CaptureBuffer::Shm(buffer)
             }
             Some(BufferType::Dma) => {
                 let dmabuf = get_dmabuf(&buffer).unwrap();
@@ -338,7 +329,7 @@ where
                     return;
                 }
 
-                ScreencopyBuffer::Dma(dmabuf.clone())
+                CaptureBuffer::Dma(dmabuf.clone())
             }
             _ => {
                 frame.post_error(
@@ -374,7 +365,7 @@ pub struct ScreencopyFrame {
     /// [`Self::buffer`] and call [`Self::submit`].
     with_damage: bool,
     /// The buffer provided by the client the compositor should render into.
-    buffer: ScreencopyBuffer,
+    buffer: CaptureBuffer,
     /// Whether we successfully submitted this frame.
     submitted: bool,
 }
@@ -394,7 +385,7 @@ impl ScreencopyFrame {
     }
 
     /// The buffer provided by the client for this [`ScreencopyFrame`].
-    pub fn buffer(&self) -> &ScreencopyBuffer {
+    pub fn buffer(&self) -> &CaptureBuffer {
         &self.buffer
     }
 

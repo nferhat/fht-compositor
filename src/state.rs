@@ -30,7 +30,7 @@ use smithay::reexports::input::{self, DeviceCapability, SendEventsMode};
 use smithay::reexports::wayland_server::backend::ClientData;
 use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::DisplayHandle;
+use smithay::reexports::wayland_server::{Client, DisplayHandle};
 use smithay::utils::{Clock, IsAlive, Logical, Monotonic, Point, Rectangle};
 use smithay::wayland::alpha_modifier::AlphaModifierState;
 use smithay::wayland::compositor::{
@@ -44,6 +44,10 @@ use smithay::wayland::foreign_toplevel_list::ForeignToplevelListState;
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleManagerState};
 use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
 use smithay::wayland::idle_notify::IdleNotifierState;
+use smithay::wayland::image_capture_source::{
+    OutputCaptureSourceState, ToplevelCaptureSourceState,
+};
+use smithay::wayland::image_copy_capture::ImageCopyCaptureState;
 use smithay::wayland::input_method::InputMethodManagerState;
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::output::OutputManagerState;
@@ -73,6 +77,7 @@ use crate::config::ui as config_ui;
 use crate::cursor::CursorThemeManager;
 use crate::focus::PointerFocus;
 use crate::frame_clock::FrameClock;
+use crate::handlers::image_copy_capture::CaptureSession;
 use crate::handlers::session_lock::LockState;
 use crate::input::KeyAction;
 use crate::layer::MappedLayer;
@@ -794,6 +799,10 @@ pub struct Fht {
     pub pipewire_initialised: std::sync::Once,
     #[cfg(feature = "xdg-screencast-portal")]
     pub pipewire: Option<PipeWire>,
+    // FIXME: I hate the fact there are three kinds of these sessions: one for wlr one for
+    // ext-image-copy and one in `Self::pipewire`. I want to expose a cast api for a indicator
+    // but right now its kinda complicated
+    pub capture_sessions: Vec<CaptureSession>,
 
     // Inter-process communication.
     //
@@ -806,6 +815,9 @@ pub struct Fht {
     pub data_device_state: DataDeviceState,
     pub dmabuf_state: DmabufState,
     pub foreign_toplevel_list_state: ForeignToplevelListState,
+    pub output_capture_source_state: OutputCaptureSourceState,
+    pub toplevel_capture_source_state: ToplevelCaptureSourceState,
+    pub image_copy_capture_state: ImageCopyCaptureState,
     pub keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState,
     pub idle_notifier_state: IdleNotifierState<State>,
     pub layer_shell_state: WlrLayerShellState,
@@ -846,6 +858,16 @@ impl Fht {
 
         let clock = Clock::<Monotonic>::new();
 
+        // From: https://wayland.app/protocols/security-context-v1
+        // "Compositors should forbid nesting multiple security contexts"
+        //
+        // We also hide the other privileged globals from sandboxed clients.
+        let unsandboxed_only = |client: &Client| {
+            client
+                .get_data::<ClientState>()
+                .is_none_or(|data| data.security_context.is_none())
+        };
+
         let compositor_state = CompositorState::new_v6::<State>(dh);
         let primary_selection_state = PrimarySelectionState::new::<State>(dh);
         let data_control_state =
@@ -856,36 +878,26 @@ impl Fht {
         let dmabuf_state = DmabufState::new();
         let layer_shell_state = WlrLayerShellState::new::<State>(dh);
         let output_management_manager_state =
-            OutputManagementManagerState::new::<State, _>(dh, |client| {
-                // Only privileded clients
-                client
-                    .get_data::<ClientState>()
-                    .is_none_or(|data| data.security_context.is_none())
-            });
+            OutputManagementManagerState::new::<State, _>(dh, unsandboxed_only);
         let shm_state =
             ShmState::new::<State>(dh, vec![wl_shm::Format::Xbgr8888, wl_shm::Format::Abgr8888]);
-        let session_lock_manager_state = SessionLockManagerState::new::<State, _>(dh, |client| {
-            // From: https://wayland.app/protocols/security-context-v1
-            // "Compositors should forbid nesting multiple security contexts"
-            client
-                .get_data::<ClientState>()
-                .is_none_or(|data| data.security_context.is_none())
-        });
+        let session_lock_manager_state =
+            SessionLockManagerState::new::<State, _>(dh, unsandboxed_only);
         let xdg_activation_state = XdgActivationState::new::<State>(dh);
         let xdg_shell_state = XdgShellState::new::<State>(dh);
         let xdg_foreign_state = XdgForeignState::new::<State>(dh);
-        let ext_workspace_manager_state = ExtWorkspaceManagerState::new::<State, _>(dh, |client| {
-            // Only allow clients that aren't running inside a SC
-            client
-                .get_data::<ClientState>()
-                .is_none_or(|data| data.security_context.is_none())
-        });
-        let hyprland_global_shortcuts_state = HyprlandGlobalShortcutsState::new(dh, |client| {
-            // Only allow clients that aren't running inside a SC
-            client
-                .get_data::<ClientState>()
-                .is_none_or(|data| data.security_context.is_none())
-        });
+        let ext_workspace_manager_state =
+            ExtWorkspaceManagerState::new::<State, _>(dh, unsandboxed_only);
+        let hyprland_global_shortcuts_state =
+            HyprlandGlobalShortcutsState::new(dh, unsandboxed_only);
+        let output_capture_source_state =
+            OutputCaptureSourceState::new_with_filter::<State, _>(dh, unsandboxed_only);
+        let toplevel_capture_source_state =
+            ToplevelCaptureSourceState::new_with_filter::<State, _>(dh, unsandboxed_only);
+        let image_copy_capture_state =
+            ImageCopyCaptureState::new_with_filter::<State, _>(dh, unsandboxed_only);
+        SecurityContextState::new::<State, _>(dh, unsandboxed_only);
+        ScreencopyManagerState::new::<State, _>(dh, unsandboxed_only);
         ContentTypeState::new::<State>(dh);
         CursorShapeManagerState::new::<State>(dh);
         TextInputManagerState::new::<State>(dh);
@@ -894,19 +906,6 @@ impl Fht {
         VirtualKeyboardManagerState::new::<State, _>(dh, |_| true);
         PointerConstraintsState::new::<State>(dh);
         TabletManagerState::new::<State>(dh);
-        SecurityContextState::new::<State, _>(dh, |client| {
-            // From: https://wayland.app/protocols/security-context-v1
-            // "Compositors should forbid nesting multiple security contexts"
-            client
-                .get_data::<ClientState>()
-                .is_none_or(|data| data.security_context.is_none())
-        });
-        ScreencopyManagerState::new::<State, _>(dh, |client| {
-            // Same idea as security context state.
-            client
-                .get_data::<ClientState>()
-                .is_none_or(|data| data.security_context.is_none())
-        });
         XdgDialogState::new::<State>(dh);
         XdgDecorationState::new::<State>(dh);
         FractionalScaleManagerState::new::<State>(dh);
@@ -1022,6 +1021,10 @@ impl Fht {
             data_device_state,
             dmabuf_state,
             foreign_toplevel_list_state,
+            output_capture_source_state,
+            toplevel_capture_source_state,
+            image_copy_capture_state,
+            capture_sessions: vec![],
             keyboard_shortcuts_inhibit_state,
             idle_notifier_state,
             layer_shell_state,
@@ -1106,6 +1109,7 @@ impl Fht {
 
     pub fn remove_output(&mut self, output: &Output) {
         info!(name = output.name(), "Removing output");
+        self.stop_output_captures(output);
         self.space.remove_output(output);
         self.arrange_outputs(None);
         // wlr-output-management
@@ -2072,7 +2076,6 @@ impl Fht {
 /// didn't receive frame callbacks.
 ///
 /// In [`Fht::render_screencast_windows`] we make use of this function to avoid such behaviour
-#[cfg(feature = "xdg-screencast-portal")]
 pub fn send_frame_for_screencast_window(
     output: &Output,
     output_state: &HashMap<Output, output::OutputState>,

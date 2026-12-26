@@ -102,11 +102,8 @@ impl Backend {
             #[cfg(feature = "udev-backend")]
             #[allow(irrefutable_let_patterns)]
             Self::Udev(data) => {
-                let mut renderer = data
-                    .gpu_manager
-                    .single_renderer(&data.primary_gpu)
-                    .expect("No primary gpu");
                 use crate::renderer::AsGlowRenderer;
+                let mut renderer = data.gpu_manager.single_renderer(&data.primary_gpu).ok()?;
                 Some(f(renderer.glow_renderer_mut()))
             }
             #[allow(unreachable_patterns)]

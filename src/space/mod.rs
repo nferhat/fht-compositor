@@ -872,6 +872,15 @@ impl Space {
             .map(|swap| (&mut swap.tile, swap.last_output.clone()))
     }
 
+    /// Get the [`Window`] being grabbed in the current [`InteractiveSwap`], if any.
+    ///
+    /// No workspace holds it during the swap, so [`Self::windows`] doesn't include it.
+    pub fn interactive_swap_window(&self) -> Option<&Window> {
+        self.interactive_swap
+            .as_ref()
+            .map(|swap| swap.tile.window())
+    }
+
     /// Start an interactive swap in the [`Workspace`] of this [`Window`].
     ///
     /// Returns [`true`] if the grab got started inside the [`Workspace`].

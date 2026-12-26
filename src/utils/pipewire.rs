@@ -30,7 +30,7 @@ use smithay::backend::allocator::{Format, Fourcc};
 use smithay::backend::drm::DrmDeviceFd;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::RenderElement;
-use smithay::output::{OutputModeSource, WeakOutput};
+use smithay::output::WeakOutput;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{
     self, Interest, LoopHandle, Mode, PostAction, RegistrationToken,
@@ -830,11 +830,8 @@ impl Cast {
     {
         crate::profile_function!();
 
-        let elements = if self.cursor_mode.contains(CursorMode::EMBEDDED) {
-            &output_elements_result.elements
-        } else {
-            &output_elements_result.elements[output_elements_result.cursor_elements_len..]
-        };
+        let elements =
+            output_elements_result.with_cursor(self.cursor_mode.contains(CursorMode::EMBEDDED));
 
         self.render(renderer, elements, size, scale)
     }
@@ -857,16 +854,7 @@ impl Cast {
         let CastState::Ready { damage_tracker, .. } = &mut guard.state else {
             anyhow::bail!("cast not ready")
         };
-        let damage_tracker = damage_tracker
-            .get_or_insert_with(|| OutputDamageTracker::new(size, scale, Transform::Normal));
-
-        // Size change will drop the damage tracker, but scale change won't, so check it here.
-        let OutputModeSource::Static { scale: t_scale, .. } = damage_tracker.mode() else {
-            unreachable!();
-        };
-        if *t_scale != scale {
-            *damage_tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
-        }
+        crate::renderer::capture::damage_tracker(damage_tracker, size, scale, Transform::Normal);
 
         let mut buffer = match self.stream.dequeue_buffer() {
             Some(buffer) => buffer,

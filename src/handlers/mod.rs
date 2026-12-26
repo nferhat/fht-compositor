@@ -14,6 +14,7 @@ mod fractional_scale;
 pub mod gamma_control;
 mod hyprland_global_shortcuts;
 mod idle_inhibit;
+pub mod image_copy_capture;
 mod input_method;
 mod keyboard_shortcuts_inhibit;
 mod layer_shell;
