@@ -622,7 +622,7 @@ impl UdevData {
         // Renderand check for damage.
         let frame_flags = {
             // Default in smithay allows primary/overlay and cursor plane.
-            let mut flags = FrameFlags::DEFAULT;
+            let mut flags = FrameFlags::DEFAULT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY;
             if debug_config.disable_primary_plane {
                 flags.remove(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY);
                 flags.remove(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT);
