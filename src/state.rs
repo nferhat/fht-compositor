@@ -169,14 +169,6 @@ impl State {
     pub fn dispatch(&mut self) -> anyhow::Result<()> {
         crate::profile_function!();
 
-        {
-            crate::profile_scope!("flush_clients");
-            self.fht
-                .display_handle
-                .flush_clients()
-                .context("Failed to flush_clients!")?;
-        }
-
         self.fht.refresh();
         ext_workspace::refresh(&mut self.fht);
         // Update keyboard and pointer focus **after** making sure there are no lock
@@ -196,6 +188,14 @@ impl State {
                 trace!(output = %output.name(), "redrawing output");
                 self.redraw(output.clone());
             }
+        }
+
+        {
+            crate::profile_scope!("flush_clients");
+            self.fht
+                .display_handle
+                .flush_clients()
+                .context("Failed to flush_clients!")?;
         }
 
         Ok(())
