@@ -493,7 +493,9 @@ impl Space {
             return swap
                 .overlap_outputs
                 .iter()
-                .find(|output| output.geometry().contains(tile_center));
+                .find(|output| output.geometry().contains(tile_center))
+                // The center can be off-screen while the tile is still partially visible.
+                .or(swap.overlap_outputs.first());
         }
 
         for monitor in &self.monitors {
