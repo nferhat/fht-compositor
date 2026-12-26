@@ -1,4 +1,3 @@
-use smithay::delegate_xdg_foreign;
 use smithay::wayland::xdg_foreign::XdgForeignHandler;
 
 use crate::state::State;
@@ -8,5 +7,3 @@ impl XdgForeignHandler for State {
         &mut self.fht.xdg_foreign_state
     }
 }
-
-delegate_xdg_foreign!(State);

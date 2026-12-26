@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 
+use smithay::backend::input::InputTime;
 use smithay::desktop::utils::under_from_surface_tree;
 use smithay::desktop::{layer_map_for_output, LayerSurface, WindowSurfaceType};
 use smithay::input::pointer::MotionEvent;
@@ -17,7 +18,6 @@ use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 
 use crate::output::OutputExt;
 use crate::state::{Fht, State};
-use crate::utils::get_monotonic_time;
 use crate::window::Window;
 
 #[derive(Debug, Clone)]
@@ -225,7 +225,7 @@ impl State {
             &MotionEvent {
                 location: pointer_loc,
                 serial: SERIAL_COUNTER.next_serial(),
-                time: get_monotonic_time().as_millis() as u32,
+                time: InputTime::now(),
             },
         );
         // After motion, try to activate new pointer constraint under surface

@@ -22,12 +22,12 @@ serde = { version = "1.0.217", features = ["derive"] }
 
 [workspace.dependencies.smithay]
 git = "https://github.com/smithay/Smithay"
-rev = "5de53056b5cafd453371af2d4e955931ce87ef71"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 default-features = false
 
 [workspace.dependencies.smithay-drm-extras]
 git = "https://github.com/Smithay/Smithay"
-rev = "5de53056b5cafd453371af2d4e955931ce87ef71"
+rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 
 [profile.opt]
 inherits = "release"
@@ -71,7 +71,7 @@ smithay = { workspace = true, features = [
     "backend_gbm",      # libgbm, needed for many things
     "backend_libinput", # Input handling
 ] }
-calloop = { version = "0.14.3", features = ["executor", "futures-io"] }
+calloop = { version = "0.14", features = ["executor", "futures-io"] }
 smithay-drm-extras = { workspace = true, optional = true }
 bitflags = "2.9.1"
 thiserror = "2.0.12"
@@ -82,7 +82,7 @@ zvariant = { version = "5.4.0", features = [
 ], optional = true }
 xcursor = "0.3.5"
 fht-compositor-config.path = "./fht-compositor-config"
-glam = "0.30.5"
+glam = "0.34"
 egui = "0.32"
 egui_glow = "0.32"
 serde.workspace = true

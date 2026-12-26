@@ -1,5 +1,6 @@
 use smithay::input::keyboard::LedState;
 use smithay::input::pointer::CursorImageStatus;
+use smithay::input::tablet::TabletSeatHandler;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::input::DeviceCapability;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -7,12 +8,13 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::set_data_device_focus;
 use smithay::wayland::selection::primary_selection::set_primary_focus;
-use smithay::wayland::tablet_manager::TabletSeatHandler;
-use smithay::{delegate_seat, delegate_tablet_manager, delegate_text_input_manager};
+use smithay::wayland::text_input::TextInputActivation;
 
 use crate::state::State;
 
 impl TabletSeatHandler for State {
+    type ToolFocus = WlSurface;
+
     fn tablet_tool_image(
         &mut self,
         _tool: &smithay::backend::input::TabletToolDescriptor,
@@ -57,8 +59,4 @@ impl SeatHandler for State {
     }
 }
 
-delegate_seat!(State);
-
-delegate_tablet_manager!(State);
-
-delegate_text_input_manager!(State);
+impl TextInputActivation for State {}

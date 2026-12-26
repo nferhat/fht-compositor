@@ -1,4 +1,3 @@
-use smithay::delegate_foreign_toplevel_list;
 use smithay::wayland::foreign_toplevel_list::{
     ForeignToplevelListHandler, ForeignToplevelListState,
 };
@@ -68,5 +67,3 @@ impl Fht {
         }
     }
 }
-
-delegate_foreign_toplevel_list!(State);

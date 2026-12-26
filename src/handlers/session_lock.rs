@@ -1,7 +1,6 @@
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::Kind;
-use smithay::delegate_session_lock;
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
@@ -111,9 +110,18 @@ impl SessionLockHandler for State {
             self.set_keyboard_focus(Some(lock_surface.wl_surface().clone()));
         }
     }
-}
 
-delegate_session_lock!(State);
+    fn lock_destroyed(&mut self, lock: &ExtSessionLockV1) {
+        // Only the pending lock can cancel locking, other clients must not unlock the session.
+        if let LockState::WaitingForSurfaces(locker) | LockState::Locking(locker) =
+            &self.fht.lock_state
+        {
+            if locker.ext_session_lock() == lock {
+                self.unlock();
+            }
+        }
+    }
+}
 
 impl Fht {
     pub fn is_locked(&self) -> bool {

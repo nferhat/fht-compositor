@@ -1,7 +1,6 @@
 use std::convert::identity;
 
 use fht_compositor_config::DecorationMode;
-use smithay::delegate_xdg_shell;
 use smithay::desktop::{
     find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, LayerSurface,
     PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, WindowSurfaceType,
@@ -821,5 +820,3 @@ fn should_open_window_floating(window: &Window) -> bool {
 
     false
 }
-
-delegate_xdg_shell!(State);

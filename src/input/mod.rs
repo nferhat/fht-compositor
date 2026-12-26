@@ -11,13 +11,14 @@ use fht_compositor_config::{GestureAction, GestureDirection, KeyPattern};
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, DeviceCapability, Event,
     GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent,
-    InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
-    PointerMotionEvent, ProximityState, TabletToolButtonEvent, TabletToolEvent,
+    InputBackend, InputEvent, InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent,
+    PointerButtonEvent, PointerMotionEvent, ProximityState, TabletToolButtonEvent, TabletToolEvent,
     TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
 };
 use smithay::desktop::layer_map_for_output;
 use smithay::input::keyboard::{FilterResult, Keysym, ModifiersState};
 use smithay::input::pointer::{self, AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent};
+use smithay::input::tablet::{self, TabletDescriptor, TabletSeatTrait};
 use smithay::reexports::wayland_server::protocol::wl_pointer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
@@ -25,7 +26,6 @@ use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat
 use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
-use smithay::wayland::tablet_manager::{TabletDescriptor, TabletSeatTrait};
 
 use crate::backend::Backend;
 use crate::focus::PointerFocus;
@@ -101,10 +101,7 @@ impl State {
             &MotionEvent {
                 location,
                 serial: SERIAL_COUNTER.next_serial(),
-                time: {
-                    let duration: std::time::Duration = self.fht.clock.now().into();
-                    duration.as_millis() as u32
-                },
+                time: InputTime::now(),
             },
         );
 
@@ -182,7 +179,7 @@ impl State {
             self.fht
                 .seat
                 .tablet_seat()
-                .add_tablet::<State>(&self.fht.display_handle, &TabletDescriptor::from(&device));
+                .add_wp_tablet(&self.fht.display_handle, &TabletDescriptor::from(&device));
         }
     }
 
@@ -201,8 +198,9 @@ impl State {
         let keycode = event.key_code();
         let key_state: KeyState = event.state();
         let serial = SERIAL_COUNTER.next_serial();
-        let time = event.time_msec();
+        let time = event.time();
         let keyboard = self.fht.keyboard.clone();
+        self.restore_keymap();
 
         // First candidate: Top/Overlay layershells asking for **Exclusive** keyboard
         // interaction They basically grab the keyboard, blocking every
@@ -410,7 +408,7 @@ impl State {
             &RelativeMotionEvent {
                 delta: event.delta(),
                 delta_unaccel: event.delta_unaccel(),
-                utime: event.time(),
+                time: event.time(),
             },
         );
 
@@ -498,7 +496,7 @@ impl State {
             &MotionEvent {
                 location: pointer_location,
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
             },
         );
         pointer.frame(self);
@@ -535,7 +533,7 @@ impl State {
             &MotionEvent {
                 location: pointer_location,
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
             },
         );
         pointer.frame(self);
@@ -602,7 +600,7 @@ impl State {
                 button,
                 state: state.try_into().unwrap(),
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
             },
         );
         pointer.frame(self);
@@ -686,7 +684,7 @@ impl State {
 
         // Only forward to pointer if we didn't handle it with a binding
         if !handled {
-            let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
+            let mut frame = AxisFrame::new(event.time()).source(event.source());
 
             if horizontal_amount != 0.0 {
                 frame = frame.relative_direction(
@@ -737,7 +735,6 @@ impl State {
             .fht
             .get_pointer_focus(pointer_location)
             .and_then(|focus| focus.surface);
-        let tablet = tablet_seat.get_tablet(&TabletDescriptor::from(&event.device()));
         let tool = tablet_seat.get_tool(&event.tool());
 
         pointer.motion(
@@ -746,50 +743,34 @@ impl State {
             &MotionEvent {
                 location: pointer_location,
                 serial: SERIAL_COUNTER.next_serial(),
-                time: 0,
+                time: event.time(),
             },
         );
 
-        if let (Some(tablet), Some(tool)) = (tablet, tool) {
-            if event.pressure_has_changed() {
-                tool.pressure(event.pressure());
-            }
-            if event.distance_has_changed() {
-                tool.distance(event.distance());
-            }
-            if event.tilt_has_changed() {
-                tool.tilt(event.tilt());
-            }
-            if event.slider_has_changed() {
-                tool.slider_position(event.slider_position());
-            }
-            if event.rotation_has_changed() {
-                tool.rotation(event.rotation());
-            }
-            if event.wheel_has_changed() {
-                tool.wheel(event.wheel_delta(), event.wheel_delta_discrete());
-            }
-
-            if let Some(under_with_loc) = under
-                .clone()
-                .and_then(|(f, loc)| f.wl_surface().map(|s| (s.into_owned(), loc)))
-            {
-                tool.motion(
-                    pointer_location,
-                    Some(under_with_loc),
-                    &tablet,
-                    SERIAL_COUNTER.next_serial(),
-                    event.time_msec(),
-                );
-            } else {
-                tool.motion(
-                    pointer_location,
-                    under.and_then(|(f, loc)| f.wl_surface().map(|s| (s.into_owned(), loc))),
-                    &tablet,
-                    SERIAL_COUNTER.next_serial(),
-                    event.time_msec(),
-                );
-            }
+        if let Some(tool) = tool {
+            tool.axis(
+                self,
+                tablet::tool::AxisFrame {
+                    pressure: event.pressure_has_changed().then(|| event.pressure()),
+                    distance: event.distance_has_changed().then(|| event.distance()),
+                    tilt: event.tilt_has_changed().then(|| event.tilt()),
+                    slider: event.slider_has_changed().then(|| event.slider_position()),
+                    rotation: event.rotation_has_changed().then(|| event.rotation()),
+                    wheel: event
+                        .wheel_has_changed()
+                        .then(|| (event.wheel_delta(), event.wheel_delta_discrete())),
+                },
+            );
+            tool.motion(
+                self,
+                under,
+                &tablet::tool::MotionEvent {
+                    location: pointer_location,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time: event.time(),
+                },
+            );
+            tool.frame(self, event.time());
         }
         pointer.frame(self);
     }
@@ -803,7 +784,9 @@ impl State {
 
         let tool = event.tool();
         let dh = self.fht.display_handle.clone();
-        tablet_seat.add_tool::<Self>(self, &dh, &tool);
+        let tool = tablet_seat
+            .get_tool(&tool)
+            .unwrap_or_else(|| tablet_seat.add_wp_tool(self, &dh, &tool));
 
         let pointer_location =
             event.position_transformed(output_geo.size) + output_geo.loc.to_f64();
@@ -814,7 +797,6 @@ impl State {
             .get_pointer_focus(pointer_location)
             .and_then(|focus| focus.surface);
         let tablet = tablet_seat.get_tablet(&TabletDescriptor::from(&event.device()));
-        let tool = tablet_seat.get_tool(&tool);
 
         pointer.motion(
             self,
@@ -822,22 +804,31 @@ impl State {
             &MotionEvent {
                 location: pointer_location,
                 serial: SERIAL_COUNTER.next_serial(),
-                time: 0,
+                time: event.time(),
             },
         );
         pointer.frame(self);
 
-        if let (Some(under), Some(tablet), Some(tool)) = (under, tablet, tool) {
+        if let Some(tablet) = tablet {
+            let serial = SERIAL_COUNTER.next_serial();
+            let time = event.time();
             match event.state() {
                 ProximityState::In => tool.proximity_in(
-                    pointer_location,
+                    self,
                     under,
-                    &tablet,
-                    SERIAL_COUNTER.next_serial(),
-                    event.time_msec(),
+                    tablet,
+                    &tablet::tool::ProximityInEvent {
+                        location: pointer_location,
+                        axis: None,
+                        serial,
+                        time,
+                    },
                 ),
-                ProximityState::Out => tool.proximity_out(event.time_msec()),
+                ProximityState::Out => {
+                    tool.proximity_out(self, &tablet::tool::ProximityOutEvent { serial, time })
+                }
             }
+            tool.frame(self, time);
         }
     }
 
@@ -845,28 +836,34 @@ impl State {
         let tool = self.fht.seat.tablet_seat().get_tool(&event.tool());
 
         if let Some(tool) = tool {
+            let serial = SERIAL_COUNTER.next_serial();
+            let time = event.time();
             match event.tip_state() {
                 TabletToolTipState::Down => {
-                    let serial = SERIAL_COUNTER.next_serial();
-                    tool.tip_down(serial, event.time_msec());
+                    tool.down(self, &tablet::tool::DownEvent { serial, time });
                     // change the keyboard focus
                     self.update_keyboard_focus();
                 }
                 TabletToolTipState::Up => {
-                    tool.tip_up(event.time_msec());
+                    tool.up(self, &tablet::tool::UpEvent { serial, time });
                 }
             }
+            tool.frame(self, time);
         }
     }
 
     fn on_tablet_tool_button<B: InputBackend>(&mut self, event: B::TabletToolButtonEvent) {
         if let Some(tool) = self.fht.seat.tablet_seat().get_tool(&event.tool()) {
             tool.button(
-                event.button(),
-                event.button_state(),
-                SERIAL_COUNTER.next_serial(),
-                event.time_msec(),
+                self,
+                &tablet::tool::ButtonEvent {
+                    serial: SERIAL_COUNTER.next_serial(),
+                    button: event.button(),
+                    state: event.button_state(),
+                    time: event.time(),
+                },
             );
+            tool.frame(self, event.time());
         }
     }
 
@@ -905,7 +902,7 @@ impl State {
             self,
             &pointer::GestureSwipeBeginEvent {
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
                 fingers: event.fingers(),
             },
         );
@@ -923,7 +920,7 @@ impl State {
             pointer.gesture_swipe_update(
                 self,
                 &pointer::GestureSwipeUpdateEvent {
-                    time: event.time_msec(),
+                    time: event.time(),
                     delta: event.delta(),
                 },
             );
@@ -956,7 +953,7 @@ impl State {
             let active_monitor = self.fht.space.active_monitor_mut();
             active_monitor.update_swipe_gesture(
                 Point::from((delta.x, delta.y)),
-                Duration::from_millis(event.time_msec() as u64),
+                Duration::from_millis(event.time().millis() as u64),
                 None,
             );
 
@@ -965,7 +962,7 @@ impl State {
             pointer.gesture_swipe_update(
                 self,
                 &pointer::GestureSwipeUpdateEvent {
-                    time: event.time_msec(),
+                    time: event.time(),
                     delta: event.delta(),
                 },
             );
@@ -1023,7 +1020,7 @@ impl State {
                                 let active_monitor = self.fht.space.active_monitor_mut();
                                 active_monitor.update_swipe_gesture(
                                     Point::from((delta.x, delta.y)),
-                                    Duration::from_millis(event.time_msec() as u64),
+                                    Duration::from_millis(event.time().millis() as u64),
                                     Some(detected_direction),
                                 );
                                 self.fht.queue_redraw_all();
@@ -1047,7 +1044,7 @@ impl State {
             pointer.gesture_swipe_update(
                 self,
                 &pointer::GestureSwipeUpdateEvent {
-                    time: event.time_msec(),
+                    time: event.time(),
                     delta: event.delta(),
                 },
             );
@@ -1067,7 +1064,7 @@ impl State {
             self,
             &pointer::GestureSwipeEndEvent {
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
                 cancelled: event.cancelled(),
             },
         );
@@ -1080,7 +1077,7 @@ impl State {
             self,
             &pointer::GesturePinchBeginEvent {
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
                 fingers: event.fingers(),
             },
         )
@@ -1091,7 +1088,7 @@ impl State {
         pointer.gesture_pinch_update(
             self,
             &pointer::GesturePinchUpdateEvent {
-                time: event.time_msec(),
+                time: event.time(),
                 delta: GesturePinchUpdateEvent::delta(&event),
                 scale: GesturePinchUpdateEvent::scale(&event),
                 rotation: GesturePinchUpdateEvent::rotation(&event),
@@ -1106,7 +1103,7 @@ impl State {
             self,
             &pointer::GesturePinchEndEvent {
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
                 cancelled: event.cancelled(),
             },
         )
@@ -1119,7 +1116,7 @@ impl State {
             self,
             &pointer::GestureHoldBeginEvent {
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
                 fingers: event.fingers(),
             },
         )
@@ -1132,7 +1129,7 @@ impl State {
             self,
             &pointer::GestureHoldEndEvent {
                 serial,
-                time: event.time_msec(),
+                time: event.time(),
                 cancelled: event.cancelled(),
             },
         )

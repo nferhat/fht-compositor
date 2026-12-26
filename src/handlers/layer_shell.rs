@@ -1,4 +1,3 @@
-use smithay::delegate_layer_shell;
 use smithay::desktop::{layer_map_for_output, LayerSurface, PopupKind, WindowSurfaceType};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_output;
@@ -142,5 +141,3 @@ impl State {
         layer_output.map(|(o, _)| o)
     }
 }
-
-delegate_layer_shell!(State);

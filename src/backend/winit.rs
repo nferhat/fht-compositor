@@ -32,8 +32,8 @@ pub struct WinitData {
 impl WinitData {
     pub fn new(fht: &mut Fht) -> anyhow::Result<Self> {
         let window_attrs = WindowAttributes::default()
-            .with_min_inner_size(LogicalSize::new(800, 640))
-            .with_max_inner_size(LogicalSize::new(800, 640))
+            .with_min_surface_size(LogicalSize::new(800, 640))
+            .with_max_surface_size(LogicalSize::new(800, 640))
             .with_title("fht-compositor");
         let (mut backend, winit) = winit::init_from_attributes::<GlowRenderer>(window_attrs)
             .map_err(|err| anyhow::anyhow!("Failed to initialize winit backend: {err}"))?;

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use smithay::delegate_security_context;
 use smithay::wayland::security_context::{
     SecurityContext, SecurityContextHandler, SecurityContextListenerSource,
 };
@@ -28,5 +27,3 @@ impl SecurityContextHandler for State {
             .expect("Failed to init Wayland security context source!");
     }
 }
-
-delegate_security_context!(State);

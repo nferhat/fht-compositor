@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_xdg_decoration,
     reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode, wayland::shell::xdg::{ToplevelSurface, decoration::XdgDecorationHandler},
 };
 
@@ -16,6 +15,6 @@ impl XdgDecorationHandler for State {
     fn request_mode(&mut self, _toplevel: ToplevelSurface, _mode: DecorationMode) {}
 
     fn unset_mode(&mut self, _toplevel: ToplevelSurface) {}
-}
 
-delegate_xdg_decoration!(State);
+    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {}
+}

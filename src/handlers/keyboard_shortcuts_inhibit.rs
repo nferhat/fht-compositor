@@ -1,4 +1,3 @@
-use smithay::delegate_keyboard_shortcuts_inhibit;
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitHandler;
 
 use crate::state::State;
@@ -18,5 +17,3 @@ impl KeyboardShortcutsInhibitHandler for State {
         inhibitor.activate();
     }
 }
-
-delegate_keyboard_shortcuts_inhibit!(State);

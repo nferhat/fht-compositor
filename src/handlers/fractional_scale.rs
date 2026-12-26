@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 
-use smithay::delegate_fractional_scale;
 use smithay::desktop::utils::surface_primary_scanout_output;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -62,5 +61,3 @@ impl FractionalScaleHandler for State {
         });
     }
 }
-
-delegate_fractional_scale!(State);

@@ -1,4 +1,3 @@
-use smithay::delegate_dmabuf;
 use smithay::wayland::dmabuf::DmabufHandler;
 
 use crate::state::State;
@@ -31,5 +30,3 @@ impl DmabufHandler for State {
         };
     }
 }
-
-delegate_dmabuf!(State);

@@ -21,7 +21,7 @@ use smithay::desktop::{
     find_popup_root_surface, layer_map_for_output, LayerSurface, PopupKind, PopupManager,
     WindowSurfaceType,
 };
-use smithay::input::keyboard::{KeyboardHandle, Keysym, XkbConfig};
+use smithay::input::keyboard::{KeyboardHandle, Keysym, SerializedMods, XkbConfig};
 use smithay::input::pointer::{CursorImageStatus, PointerHandle};
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
@@ -733,6 +733,8 @@ pub struct Fht {
     // A modifier key that was pressed on its own, with no other key, button or scroll since.
     // Keybinds on just a modifier key (e.g. `Super_L`) run when it's released in that state.
     pub lone_modifier: Option<Keysym>,
+    // Modifiers to restore, along with the configured keymap, after a virtual keyboard changed it.
+    pub mods_before_virtual_keymap: Option<SerializedMods>,
     // To focus a layer-surface with an OnDemand keyboard exclusivity mode, the user must click
     // on the layer surface. Then, when we update the keyboard focus, we check against the clicked
     // layer surface
@@ -972,6 +974,7 @@ impl Fht {
             suppressed_keys: HashMap::new(),
             repeated_keyaction_timer: None,
             lone_modifier: None,
+            mods_before_virtual_keymap: None,
             seat,
             devices: vec![],
             seat_state,

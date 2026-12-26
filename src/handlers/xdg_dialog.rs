@@ -1,4 +1,3 @@
-use smithay::delegate_xdg_dialog;
 use smithay::utils::Rectangle;
 use smithay::wayland::shell::xdg::dialog::{ToplevelDialogHint, XdgDialogHandler};
 use smithay::wayland::shell::xdg::ToplevelSurface;
@@ -57,5 +56,3 @@ impl XdgDialogHandler for State {
         warn!("Received modal_changed for unknown toplevel");
     }
 }
-
-delegate_xdg_dialog!(State);

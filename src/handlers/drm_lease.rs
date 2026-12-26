@@ -1,5 +1,4 @@
 use smithay::backend::drm::DrmNode;
-use smithay::delegate_drm_lease;
 use smithay::wayland::drm_lease::{
     DrmLease, DrmLeaseBuilder, DrmLeaseHandler, DrmLeaseRequest, DrmLeaseState, LeaseRejected,
 };
@@ -7,14 +6,8 @@ use smithay::wayland::drm_lease::{
 use crate::state::State;
 
 impl DrmLeaseHandler for State {
-    fn drm_lease_state(&mut self, node: DrmNode) -> &mut DrmLeaseState {
-        self.backend
-            .udev()
-            .devices
-            .get_mut(&node)
-            .unwrap()
-            .lease_state()
-            .unwrap()
+    fn drm_lease_state(&mut self, node: DrmNode) -> Option<&mut DrmLeaseState> {
+        self.backend.udev().devices.get_mut(&node)?.lease_state()
     }
 
     fn lease_request(
@@ -41,5 +34,3 @@ impl DrmLeaseHandler for State {
         device.remove_lease(lease_id);
     }
 }
-
-delegate_drm_lease!(State);

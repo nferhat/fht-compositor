@@ -1,4 +1,3 @@
-use smithay::delegate_primary_selection;
 use smithay::wayland::selection::primary_selection::PrimarySelectionHandler;
 
 use crate::state::State;
@@ -10,5 +9,3 @@ impl PrimarySelectionHandler for State {
         &mut self.fht.primary_selection_state
     }
 }
-
-delegate_primary_selection!(State);

@@ -1,4 +1,3 @@
-use smithay::delegate_data_device;
 use smithay::input::dnd::{DnDGrab, DndGrabHandler, GrabType};
 use smithay::input::pointer::Focus;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -44,5 +43,3 @@ impl WaylandDndGrabHandler for State {
 }
 
 impl DndGrabHandler for State {}
-
-delegate_data_device!(State);

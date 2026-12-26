@@ -1,7 +1,6 @@
 use std::collections::hash_map::Entry;
 
 use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
-use smithay::delegate_compositor;
 use smithay::desktop::PopupKind;
 use smithay::reexports::calloop::Interest;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -289,5 +288,3 @@ impl CompositorHandler for State {
             .retain(|k, v| k != surface && v != surface)
     }
 }
-
-delegate_compositor!(State);

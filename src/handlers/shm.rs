@@ -1,4 +1,3 @@
-use smithay::delegate_shm;
 use smithay::wayland::shm::ShmHandler;
 
 use crate::state::State;
@@ -8,5 +7,3 @@ impl ShmHandler for State {
         &self.fht.shm_state
     }
 }
-
-delegate_shm!(State);

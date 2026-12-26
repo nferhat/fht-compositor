@@ -1,4 +1,3 @@
-use smithay::delegate_drm_syncobj;
 use smithay::wayland::drm_syncobj::{DrmSyncobjHandler, DrmSyncobjState};
 
 use crate::state::State;
@@ -9,5 +8,3 @@ impl DrmSyncobjHandler for State {
         backend.syncobj_state.as_mut()
     }
 }
-
-delegate_drm_syncobj!(State);

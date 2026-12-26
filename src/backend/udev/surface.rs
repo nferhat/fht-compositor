@@ -169,17 +169,28 @@ impl Surface {
             let builder = DmabufFeedbackBuilder::new(primary_render_node.dev_id(), primary_formats);
             let render_feedback = builder
                 .clone()
-                .add_preference_tranche(self.render_node.dev_id(), None, render_formats.clone())
+                .add_preference_tranche(
+                    self.render_node.dev_id(),
+                    TrancheFlags::Sampling,
+                    render_formats.clone(),
+                    3..=6,
+                )
                 .build()
                 .unwrap();
 
             let scanout_feedback = builder
                 .add_preference_tranche(
                     drm_surface.device_fd().dev_id().unwrap(),
-                    Some(TrancheFlags::Scanout),
+                    TrancheFlags::Scanout,
                     planes_formats,
+                    3..=6,
                 )
-                .add_preference_tranche(self.render_node.dev_id(), None, render_formats)
+                .add_preference_tranche(
+                    self.render_node.dev_id(),
+                    TrancheFlags::Sampling,
+                    render_formats,
+                    3..=6,
+                )
                 .build()
                 .unwrap();
 

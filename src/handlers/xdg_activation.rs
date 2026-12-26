@@ -1,4 +1,3 @@
-use smithay::delegate_xdg_activation;
 use smithay::input::Seat;
 use smithay::reexports::wayland_server::protocol::wl_surface;
 use smithay::wayland::xdg_activation::{self, XdgActivationHandler};
@@ -49,5 +48,3 @@ impl XdgActivationHandler for State {
         }
     }
 }
-
-delegate_xdg_activation!(State);

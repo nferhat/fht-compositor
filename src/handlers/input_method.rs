@@ -1,4 +1,3 @@
-use smithay::delegate_input_method_manager;
 use smithay::desktop::{PopupKind, PopupManager};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Rectangle;
@@ -29,5 +28,3 @@ impl InputMethodHandler for State {
             .unwrap_or_default()
     }
 }
-
-delegate_input_method_manager!(State);
