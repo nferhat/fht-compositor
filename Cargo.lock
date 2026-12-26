@@ -938,7 +938,7 @@ dependencies = [
  "futures-util",
  "glam",
  "libc",
- "libdisplay-info 0.3.0",
+ "libdisplay-info",
  "pipewire",
  "png",
  "safer_owning_ref",
@@ -1803,19 +1803,6 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libdisplay-info"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59fd96dbb2381ff31f314f07accbdf8550febdcc5cd8761ecaf7c1763361c359"
-dependencies = [
- "bitflags",
- "libc",
- "libdisplay-info-derive",
- "libdisplay-info-sys 0.3.0",
- "thiserror 2.0.24",
-]
-
-[[package]]
-name = "libdisplay-info"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a76d03f60b0fb9f6eb573e320ae6e98344801f05dd03afbd26de3f4595d3ea9"
@@ -1823,7 +1810,7 @@ dependencies = [
  "bitflags",
  "libc",
  "libdisplay-info-derive",
- "libdisplay-info-sys 0.4.0",
+ "libdisplay-info-sys",
  "thiserror 2.0.24",
 ]
 
@@ -1836,16 +1823,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "libdisplay-info-sys"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26590d55b8819f9c6b0d95d9d12dc9edbfd1f2413e88814a33b631ac049bb51f"
-dependencies = [
- "semver",
- "system-deps",
 ]
 
 [[package]]
@@ -3043,7 +3020,7 @@ version = "0.1.0"
 source = "git+https://github.com/smithay/Smithay?rev=907cdaa774f9d7d62a2767a4de98bd4c6780df12#907cdaa774f9d7d62a2767a4de98bd4c6780df12"
 dependencies = [
  "drm",
- "libdisplay-info 0.4.0",
+ "libdisplay-info",
 ]
 
 [[package]]
