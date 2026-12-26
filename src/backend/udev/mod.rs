@@ -478,7 +478,7 @@ impl UdevData {
 
             // Init dmabuf support with format list from our primary gpu
             let dmabuf_formats = renderer.dmabuf_formats();
-            let default_feedback = DmabufFeedbackBuilder::new(device_node.dev_id(), dmabuf_formats)
+            let default_feedback = DmabufFeedbackBuilder::new(self.primary_gpu.dev_id(), dmabuf_formats)
                 .build()
                 .context("Failed to create dmabuf feedback")?;
             let global = fht
