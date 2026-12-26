@@ -20,6 +20,7 @@ use smithay::backend::drm::{
     DrmAccessError, DrmDevice, DrmDeviceFd, DrmError, DrmEvent, DrmEventMetadata, DrmEventTime,
     DrmNode, NodeType,
 };
+use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLDevice, EGLDisplay};
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
@@ -248,7 +249,7 @@ impl UdevData {
             })
             .map_err(|_| anyhow::anyhow!("Failed to insert libseat event source!"))?;
 
-        let gpu_manager = GbmGlesBackend::default();
+        let gpu_manager = GbmGlesBackend::with_context_priority(ContextPriority::High);
         let gpu_manager = GpuManager::new(gpu_manager).expect("Failed to initialize GPU manager!");
 
         let (primary_gpu, primary_node) = if let Some(user_path) = &state.config.debug.render_node {
