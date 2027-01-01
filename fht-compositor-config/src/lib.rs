@@ -1671,16 +1671,38 @@ impl<'de> Deserialize<'de> for GestureDirection {
             "none" => Ok(GestureDirection::None),
             _ => Err(serde::de::Error::unknown_variant(
                 &s,
-                &[
-                    "left",
-                    "right",
-                    "up",
-                    "down",
-                    "vertical",
-                    "horizontal",
-                    "none",
-                ],
+                &["left", "right", "up", "down", "none"],
             )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod gesture_direction_tests {
+    use super::GestureDirection;
+
+    #[derive(serde::Deserialize)]
+    struct Wrapper {
+        #[allow(dead_code)]
+        direction: GestureDirection,
+    }
+
+    #[test]
+    fn unknown_direction_lists_only_accepted_values() {
+        let err = toml::from_str::<Wrapper>("direction = \"diagonal\"")
+            .err()
+            .expect("unknown direction must be rejected")
+            .to_string();
+        assert!(err.contains("`left`"), "{err}");
+        assert!(!err.contains("vertical"), "{err}");
+        assert!(!err.contains("horizontal"), "{err}");
+    }
+
+    #[test]
+    fn listed_directions_are_accepted() {
+        for dir in ["left", "right", "up", "down", "none"] {
+            let toml = format!("direction = \"{dir}\"");
+            assert!(toml::from_str::<Wrapper>(&toml).is_ok(), "{dir}");
         }
     }
 }
